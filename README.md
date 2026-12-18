@@ -9,6 +9,7 @@
 - **内容**：`src/content/posts/*.md`（Markdown + front matter）
 - **构建**：Astro 静态生成，产物在 `dist/`
 - **部署**：GitHub Actions（`.github/workflows/deploy.yml`）自动构建并发布到 GitHub Pages
+- **网页写作**：`write` 页面内置编辑器，使用浏览器本地保存的 Fine-grained PAT 通过 GitHub Contents API 提交文章
 - **评论**：giscus（GitHub Discussions）；旧评论以只读历史评论形式保留
 - **样式与脚本**：`src/styles/global.css`、`src/layouts/BaseLayout.astro`（侧边栏、浅色/深色主题）
 
@@ -32,6 +33,20 @@
 ```
 
 ## 写文章
+
+### 网页里直接写
+
+打开站点「写博客」页（`/write/`）：
+
+1. 准备一个 Fine-grained personal access token：`https://github.com/settings/personal-access-tokens/new`
+   - Repository access：Only select repositories → `C6thunder/thunder.github.io`
+   - Permissions → Repository permissions → `Contents: Read and write`（`Metadata` 自动只读）
+2. 把 `github_pat_...` 粘贴到登录框。Token 只保存在当前浏览器的 `localStorage`，不会随站点发布，也不会提交到仓库；公共设备用完请点击「退出登录」。
+3. 在编辑器里选择「新建文章」或已有文章，填写标题、文件名（文章 ID）、日期、标签、摘要与正文，右侧实时预览（Markdown 由 marked 渲染在 sandbox iframe 中；旧版 `format: html` 文章原样预览并保持 HTML 格式）。
+4. 点击「保存并发布」，页面通过 GitHub Contents API 直接提交 `src/content/posts/<ID>.md` 到 `main` 分支；GitHub Actions 构建完成（约 1 分钟）后站点更新。编辑已有文章会带上文件 sha，冲突时提示重新加载；删除文章需二次确认。
+5. 首次登录时校验 Token 与仓库写入权限，支持保存的 Token 自动登录。
+
+### 仓库内直接写
 
 在 `src/content/posts/` 下新建 `<文件名>.md`，文件名即文章 ID（路由 `/note/<文件名>/`）。
 
@@ -122,7 +137,7 @@ giscus: {
   - `pages/main_pages/write.html` → `write/`
   - `pages/main_pages/profile.html` → `about/`
 - 旧数据仓库已不再被站点读取或写入，可归档或删除。
-- **安全提醒**：旧版前端曾内置可解密的 GitHub 写权限 token（且存在于本仓库 git 历史中）。请到 GitHub `Settings → Developer settings → Personal access tokens` 撤销/轮换该 token。
+- **安全提醒**：旧版前端曾内置可解密的 GitHub 写权限 token（且存在于本仓库 git 历史中）。请到 GitHub `Settings → Developer settings → Personal access tokens` 撤销/轮换该 token。新版网页编辑器的 Token 由用户运行时输入，仅存放于当前浏览器 `localStorage`，站点代码与构建产物中不包含任何 Token。
 
 ## 许可证
 
