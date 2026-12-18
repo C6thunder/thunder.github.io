@@ -1,0 +1,166 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getSortedPosts, formatDate } from '../lib/posts';
+import { url } from '../config';
+
+const posts = await getSortedPosts();
+
+const tagCounts = new Map<string, number>();
+for (const post of posts) {
+  for (const tag of post.data.tags) {
+    if (tag) tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
+  }
+}
+const tags = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1]);
+---
+
+<BaseLayout title="所有博客" active="notes">
+  <div class="content-container">
+    <div class="page-header">
+      <h1 class="page-title">所有博客</h1>
+      <p class="page-subtitle">共 {posts.length} 篇</p>
+    </div>
+
+    <div class="toolbar">
+      <a href={url('write/')} class="btn btn-primary">写博客</a>
+      <button class="btn btn-secondary" id="sortBtn">排序：<span id="sortLabel">最新发布</span></button>
+      <span class="last-update" id="resultCount">{posts.length} 篇</span>
+    </div>
+
+    <div class="search-bar">
+      <input type="text" id="searchInput" placeholder="搜索标题、摘要或标签...">
+    </div>
+
+    <div class="filter-tags" id="filterTags">
+      {tags.length === 0 ? (
+        <span class="muted">暂无标签</span>
+      ) : (
+        tags.map(([tag, count]) => (
+          <button class="btn btn-sm btn-secondary" data-tag={tag}>{tag} <span class="tag-count">{count}</span></button>
+        ))
+      )}
+    </div>
+
+    <div class="notes-list" id="notesGrid">
+      {posts.map((post) => (
+        <article
+          class="note-card"
+          data-date={post.data.date.toISOString()}
+          data-title={post.data.title}
+          data-excerpt={post.data.excerpt}
+          data-tags={JSON.stringify(post.data.tags)}
+        >
+          <a class="note-card-link" href={url(`note/${post.id}/`)}>
+            <div class="note-card-title">{post.data.title}</div>
+            <div class="note-card-date">{formatDate(post.data.date)}</div>
+            <div class="note-card-excerpt">{post.data.excerpt}</div>
+            {post.data.tags.length > 0 && (
+              <div class="note-card-tags">
+                {post.data.tags.map((tag) => <span class="note-card-tag">{tag}</span>)}
+              </div>
+            )}
+          </a>
+        </article>
+      ))}
+    </div>
+
+    <div class="empty-state" id="emptyState" hidden>
+      <h3>未找到相关博客</h3>
+      <p>换一个关键词，或清除筛选条件</p>
+      <button class="btn btn-primary" id="clearFiltersBtn">清除筛选</button>
+    </div>
+  </div>
+
+  <script>
+    const SORTS = [
+      { value: 'date-desc', label: '最新发布' },
+      { value: 'date-asc', label: '最旧发布' },
+      { value: 'title-asc', label: '标题 A-Z' },
+      { value: 'title-desc', label: '标题 Z-A' }
+    ];
+
+    const grid = document.getElementById('notesGrid')!;
+    const cards = Array.from(grid.querySelectorAll<HTMLElement>('.note-card'));
+    const filterTags = document.getElementById('filterTags')!;
+    const searchInput = document.getElementById('searchInput') as HTMLInputElement;
+    const emptyState = document.getElementById('emptyState')!;
+    const resultCount = document.getElementById('resultCount')!;
+    const sortBtn = document.getElementById('sortBtn')!;
+    const sortLabel = document.getElementById('sortLabel')!;
+    const clearBtn = document.getElementById('clearFiltersBtn')!;
+
+    let sortMode = 'date-desc';
+    let activeTag: string | null = null;
+    let query = '';
+    let searchTimer: number | undefined;
+
+    function updateTagButtons() {
+      filterTags.querySelectorAll<HTMLElement>('button[data-tag]').forEach((btn) => {
+        const active = btn.dataset.tag === activeTag;
+        btn.classList.toggle('btn-primary', active);
+        btn.classList.toggle('btn-secondary', !active);
+      });
+    }
+
+    function applyFilters() {
+      const keyword = query.trim().toLowerCase();
+      const sorted = cards.slice().sort((a, b) => {
+        switch (sortMode) {
+          case 'date-asc':
+            return new Date(a.dataset.date || 0).getTime() - new Date(b.dataset.date || 0).getTime();
+          case 'title-asc':
+            return (a.dataset.title || '').localeCompare(b.dataset.title || '', 'zh-CN');
+          case 'title-desc':
+            return (b.dataset.title || '').localeCompare(a.dataset.title || '', 'zh-CN');
+          default:
+            return new Date(b.dataset.date || 0).getTime() - new Date(a.dataset.date || 0).getTime();
+        }
+      });
+
+      let visible = 0;
+      for (const card of sorted) {
+        const tags: string[] = JSON.parse(card.dataset.tags || '[]');
+        const haystack = [card.dataset.title || '', card.dataset.excerpt || '', ...tags].join(' ').toLowerCase();
+        const show = (!activeTag || tags.includes(activeTag)) && (!keyword || haystack.includes(keyword));
+        card.hidden = !show;
+        if (show) visible++;
+        grid.appendChild(card);
+      }
+
+      emptyState.hidden = visible !== 0;
+      resultCount.textContent = `${visible} 篇`;
+      updateTagButtons();
+    }
+
+    filterTags.addEventListener('click', (event) => {
+      const btn = (event.target as HTMLElement).closest<HTMLElement>('button[data-tag]');
+      if (!btn) return;
+      activeTag = activeTag === btn.dataset.tag ? null : (btn.dataset.tag ?? null);
+      applyFilters();
+    });
+
+    searchInput.addEventListener('input', () => {
+      window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(() => {
+        query = searchInput.value;
+        applyFilters();
+      }, 250);
+    });
+
+    sortBtn.addEventListener('click', () => {
+      const index = SORTS.findIndex((item) => item.value === sortMode);
+      sortMode = SORTS[(index + 1) % SORTS.length].value;
+      sortLabel.textContent = SORTS.find((item) => item.value === sortMode)!.label;
+      applyFilters();
+    });
+
+    clearBtn.addEventListener('click', () => {
+      activeTag = null;
+      query = '';
+      searchInput.value = '';
+      applyFilters();
+    });
+
+    applyFilters();
+  </script>
+</BaseLayout>

@@ -1,0 +1,125 @@
+---
+import '../styles/global.css';
+import Sidebar from '../components/Sidebar.astro';
+import { SITE, url } from '../config';
+
+interface Props {
+  title?: string;
+  description?: string;
+  active?: 'home' | 'notes' | 'write' | 'about';
+}
+
+const {
+  title,
+  description = `${SITE.title} - ${SITE.subtitle}`,
+  active
+} = Astro.props;
+
+const pageTitle = title ? `${title} - ${SITE.title}` : SITE.title;
+const siteOrigin = Astro.site ? Astro.site.origin : 'https://c6thunder.github.io';
+const canonical = new URL(Astro.url.pathname, siteOrigin).href;
+---
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{pageTitle}</title>
+  <meta name="description" content={description}>
+  <link rel="canonical" href={canonical}>
+  <link rel="icon" type="image/jpeg" href={url('img/favicon-32.jpg')}>
+  <script is:inline>
+    (function () {
+      var saved = localStorage.getItem('selectedTheme');
+      document.documentElement.setAttribute('data-theme', saved === 'dark' ? 'dark' : 'light');
+    })();
+  </script>
+</head>
+<body>
+  <div class="app-container">
+    <Sidebar active={active} />
+    <div class="sidebar-show-btn" title="显示导航栏" role="button" tabindex="0" aria-label="显示导航栏">›</div>
+    <main class="main-content">
+      <slot />
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const THEME_KEY = 'selectedTheme';
+      const SIDEBAR_KEY = 'sidebarHidden';
+      const root = document.documentElement;
+
+      function currentTheme() {
+        return root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+      }
+
+      function syncGiscusTheme() {
+        const frame = document.querySelector('iframe.giscus-frame');
+        if (!frame || !frame.contentWindow) return;
+        frame.contentWindow.postMessage(
+          { giscus: { setConfig: { theme: currentTheme() === 'dark' ? 'dark' : 'light' } } },
+          'https://giscus.app'
+        );
+      }
+
+      function applyTheme(theme, persist) {
+        const normalized = theme === 'dark' ? 'dark' : 'light';
+        root.setAttribute('data-theme', normalized);
+        if (persist) localStorage.setItem(THEME_KEY, normalized);
+        document.querySelectorAll('.theme-option').forEach((option) => {
+          option.classList.toggle('active', option.dataset.theme === normalized);
+        });
+        document.dispatchEvent(new CustomEvent('themechange', { detail: normalized }));
+        syncGiscusTheme();
+      }
+
+      const themeToggle = document.querySelector('.theme-toggle-btn');
+      const themePanel = document.querySelector('.theme-panel');
+      if (themeToggle && themePanel) {
+        themeToggle.addEventListener('click', (event) => {
+          event.stopPropagation();
+          themePanel.classList.toggle('show');
+        });
+        document.addEventListener('click', (event) => {
+          if (!themePanel.contains(event.target) && !themeToggle.contains(event.target)) {
+            themePanel.classList.remove('show');
+          }
+        });
+        themePanel.addEventListener('click', (event) => event.stopPropagation());
+        document.querySelectorAll('.theme-option').forEach((option) => {
+          option.addEventListener('click', () => {
+            applyTheme(option.dataset.theme, true);
+            themePanel.classList.remove('show');
+          });
+        });
+      }
+      applyTheme(currentTheme(), false);
+
+      const sidebar = document.querySelector('.sidebar');
+      const mainContent = document.querySelector('.main-content');
+      const toggleBtn = document.querySelector('.sidebar-toggle-btn');
+      const showBtn = document.querySelector('.sidebar-show-btn');
+      if (sidebar && mainContent && toggleBtn && showBtn) {
+        const setHidden = (hidden, persist) => {
+          sidebar.classList.toggle('hidden', hidden);
+          mainContent.classList.toggle('full-width', hidden);
+          (showBtn as HTMLElement).style.display = hidden ? 'flex' : 'none';
+          if (persist) localStorage.setItem(SIDEBAR_KEY, hidden ? 'true' : 'false');
+        };
+        const saved = localStorage.getItem(SIDEBAR_KEY);
+        setHidden(saved === null ? window.innerWidth <= 768 : saved === 'true', false);
+        toggleBtn.addEventListener('click', () => setHidden(true, true));
+        showBtn.addEventListener('click', () => setHidden(false, true));
+      }
+
+      window.addEventListener('message', (event) => {
+        if (event.origin === 'https://giscus.app' && event.data && event.data.giscus) {
+          syncGiscusTheme();
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

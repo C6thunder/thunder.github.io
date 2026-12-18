@@ -1,0 +1,16 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { url } from '../config';
+---
+
+<BaseLayout title="页面不存在">
+  <div class="content-container">
+    <div class="page-header">
+      <h1 class="page-title">404</h1>
+      <p class="page-subtitle">页面不存在或已被移动</p>
+    </div>
+    <div class="card">
+      <p class="muted">你可以回到<a href={url('')}>首页</a>，或者查看<a href={url('notes/')}>所有博客</a>。</p>
+    </div>
+  </div>
+</BaseLayout>

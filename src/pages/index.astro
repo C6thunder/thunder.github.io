@@ -1,0 +1,62 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { getSortedPosts, formatDate } from '../lib/posts';
+import { SITE, url } from '../config';
+
+const posts = await getSortedPosts();
+const latest = posts.slice(0, 5);
+---
+
+<BaseLayout active="home">
+  <div class="content-container">
+    <div class="page-header home-intro">
+      <h1 class="page-title">{SITE.title}</h1>
+      <p class="page-subtitle">{SITE.subtitle} · <span id="todayDate"></span></p>
+    </div>
+
+    <div class="home-actions">
+      <a class="card home-action" href={url('write/')}>
+        <h3>写博客</h3>
+        <p>在仓库里新建 Markdown 文章</p>
+      </a>
+      <a class="card home-action" href={url('notes/')}>
+        <h3>所有博客</h3>
+        <p>浏览全部文章</p>
+      </a>
+      <a class="card home-action" href={url('about/')}>
+        <h3>关于</h3>
+        <p>个人资料与联系方式</p>
+      </a>
+    </div>
+
+    <div class="section-header">
+      <h2>最新博客</h2>
+      <a href={url('notes/')}>查看全部</a>
+    </div>
+
+    {latest.length === 0 ? (
+      <div class="muted">还没有文章。</div>
+    ) : (
+      <div class="home-note-list">
+        {latest.map((post) => (
+          <a class="card home-note" href={url(`note/${post.id}/`)}>
+            <h3>{post.data.title}</h3>
+            <p>{post.data.excerpt}</p>
+            <time datetime={post.data.date.toISOString()}>{formatDate(post.data.date)}</time>
+          </a>
+        ))}
+      </div>
+    )}
+  </div>
+
+  <script is:inline>
+    (function () {
+      var el = document.getElementById('todayDate');
+      if (el) {
+        el.textContent = new Date().toLocaleDateString('zh-CN', {
+          year: 'numeric', month: 'long', day: 'numeric', weekday: 'long'
+        });
+      }
+    })();
+  </script>
+</BaseLayout>

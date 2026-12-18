@@ -1,0 +1,63 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { SITE, url } from '../config';
+---
+
+<BaseLayout title="关于" active="about">
+  <div class="content-container">
+    <div class="page-header">
+      <h1 class="page-title">关于</h1>
+      <p class="page-subtitle">个人资料与联系方式</p>
+    </div>
+
+    <div class="card profile-header">
+      <img src={url('img/avatar.jpg')} class="profile-avatar" alt="头像">
+      <div>
+        <div class="profile-name">{SITE.author}</div>
+        <div class="profile-role">{SITE.profile.role}</div>
+      </div>
+    </div>
+
+    <div class="info-grid">
+      <div class="card info-card">
+        <h3>基本信息</h3>
+        <div class="info-row">
+          <span class="info-label">姓名</span>
+          <span class="info-value">{SITE.author}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">职业</span>
+          <span class="info-value">{SITE.profile.role}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">所在地</span>
+          <span class="info-value">{SITE.profile.location}</span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">兴趣</span>
+          <span class="info-value">{SITE.profile.interests}</span>
+        </div>
+      </div>
+
+      <div class="card info-card">
+        <h3>联系方式</h3>
+        <div class="info-row">
+          <span class="info-label">邮箱</span>
+          <span class="info-value"><a href={`mailto:${SITE.email}`}>{SITE.email}</a></span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">GitHub</span>
+          <span class="info-value">
+            <a href={SITE.github} target="_blank" rel="noopener">{SITE.githubName}</a>
+          </span>
+        </div>
+        <div class="info-row">
+          <span class="info-label">仓库</span>
+          <span class="info-value">
+            <a href={`https://github.com/${SITE.repo}`} target="_blank" rel="noopener">{SITE.repo}</a>
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</BaseLayout>

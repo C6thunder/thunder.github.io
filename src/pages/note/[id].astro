@@ -1,0 +1,137 @@
+---
+import { getCollection, render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import Giscus from '../../components/Giscus.astro';
+import { SITE, url } from '../../config';
+import { formatDate, formatDateTime } from '../../lib/posts';
+import legacyCommentsData from '../../data/legacy-comments.json';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('posts');
+  return posts.map((post) => ({
+    params: { id: post.id },
+    props: { post }
+  }));
+}
+
+const { post } = Astro.props;
+const isHtml = post.data.format === 'html';
+const renderResult = isHtml ? null : await render(post);
+const Content = renderResult ? renderResult.Content : null;
+const tags = post.data.tags;
+const author = post.data.author || SITE.author;
+const body = post.body ?? '';
+const legacyComments = legacyCommentsData as Record<string, Array<{ author: string; content: string; date: string }>>;
+const comments = legacyComments[post.id] || [];
+---
+
+<BaseLayout title={post.data.title} description={post.data.excerpt} active="notes">
+  <div class="note-topbar">
+    <div class="note-topbar-inner">
+      <a href={url('notes/')}>← 返回列表</a>
+      <div class="spacer"></div>
+      <a
+        class="btn btn-secondary btn-sm"
+        href={`https://github.com/${SITE.repo}/edit/main/src/content/posts/${post.id}.md`}
+        target="_blank"
+        rel="noopener"
+      >编辑</a>
+      <button class="btn btn-secondary btn-sm" id="shareBtn">复制链接</button>
+    </div>
+  </div>
+
+  <div class="note-page">
+    <h1 class="note-title">{post.data.title}</h1>
+    <div class="note-meta">
+      <span>{formatDate(post.data.date)}</span>
+      <span>{author}</span>
+    </div>
+    {tags.length > 0 && (
+      <div class="note-tags">
+        {tags.map((tag) => <span>{tag}</span>)}
+      </div>
+    )}
+
+    {isHtml ? (
+      <iframe class="note-frame" id="noteFrame" title={post.data.title} srcdoc={body}></iframe>
+    ) : (
+      <div class="note-content prose">
+        {Content && <Content />}
+      </div>
+    )}
+
+    {comments.length > 0 && (
+      <section class="comments-section legacy-comments">
+        <h2>历史评论 <span class="comment-count">({comments.length})</span></h2>
+        <p class="muted">迁移自旧评论系统，只读。</p>
+        {comments.map((comment) => (
+          <div class="comment-item">
+            <div class="comment-avatar">{comment.author.charAt(0).toUpperCase()}</div>
+            <div class="comment-body">
+              <div class="comment-head">
+                <span class="comment-author">{comment.author}</span>
+                <span class="comment-time">{formatDateTime(comment.date)}</span>
+              </div>
+              <div class="comment-text">{comment.content}</div>
+            </div>
+          </div>
+        ))}
+      </section>
+    )}
+
+    <Giscus />
+  </div>
+
+  <script>
+    const frame = document.getElementById('noteFrame') as HTMLIFrameElement | null;
+
+    function fitFrame() {
+      if (!frame) return;
+      try {
+        const doc = frame.contentDocument;
+        if (!doc) return;
+        const height = Math.max(
+          doc.documentElement ? doc.documentElement.scrollHeight : 0,
+          doc.body ? doc.body.scrollHeight : 0,
+          360
+        );
+        frame.style.height = height + 'px';
+      } catch (error) {
+        // 内容跨域时无法自动调整高度
+      }
+    }
+
+    if (frame) {
+      const attachObserver = () => {
+        fitFrame();
+        try {
+          const body = frame.contentDocument && frame.contentDocument.body;
+          if (body && 'ResizeObserver' in window) {
+            new ResizeObserver(fitFrame).observe(body);
+          }
+        } catch (error) {
+          // ignore
+        }
+      };
+      frame.addEventListener('load', attachObserver);
+      attachObserver();
+      window.addEventListener('resize', fitFrame);
+    }
+
+    const shareBtn = document.getElementById('shareBtn');
+    if (shareBtn) {
+      shareBtn.addEventListener('click', async () => {
+        const original = shareBtn.textContent;
+        try {
+          await navigator.clipboard.writeText(window.location.href);
+          shareBtn.textContent = '已复制';
+        } catch (error) {
+          window.prompt('复制下面的链接：', window.location.href);
+        }
+        window.setTimeout(() => {
+          shareBtn.textContent = original;
+        }, 2000);
+      });
+    }
+  </script>
+</BaseLayout>

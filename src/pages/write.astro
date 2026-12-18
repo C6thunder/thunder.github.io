@@ -1,0 +1,58 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { SITE } from '../config';
+
+const repoUrl = `https://github.com/${SITE.repo}`;
+const newFileUrl = `${repoUrl}/new/main/src/content/posts`;
+---
+
+<BaseLayout title="写博客" active="write">
+  <div class="content-container">
+    <div class="page-header">
+      <h1 class="page-title">写博客</h1>
+      <p class="page-subtitle">文章以 Markdown 文件存放在站点仓库中，提交后自动构建发布</p>
+    </div>
+
+    <div class="card guide-card">
+      <h2>新建文章</h2>
+      <ol>
+        <li>在仓库的 <code>src/content/posts/</code> 目录新建一个 <code>.md</code> 文件，文件名就是文章链接里的 ID（例如 <code>my-first-post.md</code>）。</li>
+        <li>在文件开头写 front matter，正文写 Markdown（或 HTML）。</li>
+        <li>提交到 <code>main</code> 分支，GitHub Actions 会自动构建并部署到 GitHub Pages。</li>
+      </ol>
+      <div class="guide-actions">
+        <a class="btn btn-primary" href={newFileUrl} target="_blank" rel="noopener">在 GitHub 新建文章</a>
+        <a class="btn btn-secondary" href={`${repoUrl}/tree/main/src/content/posts`} target="_blank" rel="noopener">查看内容目录</a>
+      </div>
+    </div>
+
+    <div class="card guide-card">
+      <h2>文章格式</h2>
+      <pre class="guide-code"><code>{`---
+title: "文章标题"
+date: 2026-12-18
+tags: ["标签一", "标签二"]
+excerpt: "列表页与首页显示的摘要"
+author: "可选，默认使用站点作者"
+format: markdown
+---
+
+## 正文标题
+
+这里写 Markdown 正文。`}</code></pre>
+      <ul>
+        <li><code>format: markdown</code>：正文按 Markdown 渲染，适合新文章。</li>
+        <li><code>format: html</code>：正文放完整 HTML 文档，页面会在隔离的 iframe 中渲染，保留原有样式与脚本（旧文章使用此格式）。</li>
+        <li><code>date</code> 决定列表排序，<code>tags</code> 用于列表页筛选。</li>
+      </ul>
+    </div>
+
+    <div class="card guide-card">
+      <h2>本地预览</h2>
+      <p>安装依赖后运行开发服务器，构建产物输出到 <code>dist/</code>。</p>
+      <pre class="guide-code"><code>npm install
+npm run dev
+npm run build</code></pre>
+    </div>
+  </div>
+</BaseLayout>

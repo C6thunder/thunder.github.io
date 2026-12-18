@@ -1,0 +1,43 @@
+---
+import { SITE, url } from '../config';
+
+interface Props {
+  active?: 'home' | 'notes' | 'write' | 'about';
+}
+
+const { active } = Astro.props;
+---
+
+<aside class="sidebar">
+  <div class="sidebar-header">
+    <div class="sidebar-logo">{SITE.title}</div>
+    <div class="sidebar-subtitle">{SITE.subtitle}</div>
+    <button class="sidebar-toggle-btn" title="隐藏导航栏" aria-label="隐藏导航栏">‹</button>
+  </div>
+
+  <nav class="nav-menu">
+    <a href={url('')} class:list={['nav-item', { active: active === 'home' }]}>首页</a>
+    <a href={url('notes/')} class:list={['nav-item', { active: active === 'notes' }]}>所有博客</a>
+    <a href={url('write/')} class:list={['nav-item', { active: active === 'write' }]}>写博客</a>
+  </nav>
+
+  <div class="sidebar-footer">
+    <div class="theme-switcher">
+      <button class="theme-toggle-btn" title="切换主题">主题</button>
+      <div class="theme-panel">
+        <h4>主题</h4>
+        <div class="theme-options">
+          <div class="theme-option" data-theme="light">浅色</div>
+          <div class="theme-option" data-theme="dark">深色</div>
+        </div>
+      </div>
+    </div>
+    <a href={url('about/')} class="user-info">
+      <img src={url('img/avatar.jpg')} class="user-avatar" alt="头像">
+      <div class="user-details">
+        <div class="user-name">{SITE.author}</div>
+        <div class="user-email">{SITE.email}</div>
+      </div>
+    </a>
+  </div>
+</aside>
