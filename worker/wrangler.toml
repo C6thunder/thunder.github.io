@@ -1,0 +1,9 @@
+name = "thunder-blog-editor"
+main = "index.js"
+compatibility_date = "2025-01-01"
+
+[vars]
+GITHUB_REPO = "C6thunder/thunder.github.io"
+GITHUB_BRANCH = "main"
+ALLOWED_ORIGIN = "https://c6thunder.github.io"
+POSTS_DIR = "src/content/posts"

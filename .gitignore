@@ -2,10 +2,13 @@
 node_modules/
 dist/
 .astro/
+.wrangler/
 
 # 本地脚本和配置（不要提交）
 local/
 *.local.*
+.env
+.env.*
 
 # 本地加密脚本（不要提交）
 .local_encrypt.py

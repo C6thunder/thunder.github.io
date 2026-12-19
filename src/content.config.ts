@@ -9,6 +9,7 @@ const posts = defineCollection({
     tags: z.array(z.string()).default([]),
     excerpt: z.string().default(''),
     author: z.string().optional(),
+    passwordHash: z.string().optional(),
     format: z.enum(['markdown', 'html']).default('markdown')
   })
 });

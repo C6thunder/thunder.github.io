@@ -2,6 +2,10 @@ export const BASE = import.meta.env.BASE_URL.endsWith('/')
   ? import.meta.env.BASE_URL
   : import.meta.env.BASE_URL + '/';
 
+const env = import.meta.env as Record<string, string | undefined>;
+const DEFAULT_EDITOR_API = 'https://thunder-blog-editor.c6thunder-blog.workers.dev';
+export const EDITOR_API = (env.PUBLIC_EDITOR_API_URL || DEFAULT_EDITOR_API).replace(/\/+$/, '');
+
 export const SITE = {
   title: 'Thunder 的笔记',
   subtitle: '记录生活点滴',

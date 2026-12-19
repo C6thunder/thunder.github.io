@@ -1,49 +1,31 @@
 ---
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { SITE } from '../config';
+import { SITE, EDITOR_API } from '../config';
 import { getSortedPosts } from '../lib/posts';
 
 const posts = await getSortedPosts();
 const repoUrl = `https://github.com/${SITE.repo}`;
 const newFileUrl = `${repoUrl}/new/main/src/content/posts`;
-const tokenUrl = 'https://github.com/settings/personal-access-tokens/new';
 ---
 
 <BaseLayout title="写博客" active="write">
   <div
     class="content-container"
     id="editorRoot"
-    data-repo={SITE.repo}
     data-actions-url={`${repoUrl}/actions`}
+    data-api-url={EDITOR_API}
   >
     <div class="page-header">
       <h1 class="page-title">写博客</h1>
-      <p class="page-subtitle">登录 GitHub 后可直接在网页里编写、修改并发布文章</p>
+      <p class="page-subtitle">无需登录 GitHub，直接编写并发布文章</p>
     </div>
 
-    <div class="card guide-card" id="editorAuth">
-      <h2>登录 GitHub</h2>
-      <p class="muted">Token 只保存在当前浏览器的 localStorage，用于向站点仓库提交文章，不会上传到其他地方。公共设备使用后请退出登录。</p>
-      <ol class="login-steps">
-        <li>打开 <a href={tokenUrl} target="_blank" rel="noopener">新建 Fine-grained personal access token</a>，Repository access 选择仅 <code>{SITE.repo}</code>。</li>
-        <li>Permissions → Repository permissions：把 <code>Contents</code> 设为 <code>Read and write</code>（<code>Metadata</code> 会自动为只读）。</li>
-        <li>生成后复制 <code>github_pat_...</code>，粘贴到下面。</li>
-      </ol>
-      <div class="login-row">
-        <input
-          type="password"
-          id="tokenInput"
-          class="text-input"
-          placeholder="github_pat_..."
-          autocomplete="off"
-          spellcheck="false"
-        >
-        <button class="btn btn-primary" id="loginBtn">登录</button>
-      </div>
-      <p class="status-message" id="authStatus"></p>
+    <div class="card guide-card">
+      <h2>发布说明</h2>
+      <p class="muted">文章会由站点服务端提交到仓库并自动构建发布，访客无需登录 GitHub。发布时可以设置修改密码：之后只有输入该密码才能修改或删除这篇文章；不设置密码则任何访客都可以修改。密码只保存加盐哈希在文章 front matter 中。</p>
     </div>
 
-    <div id="editorApp" hidden>
+    <div id="editorApp">
       <div class="card guide-card">
         <div class="editor-topbar">
           <label for="postSelect" class="editor-select-label">文章</label>
@@ -54,8 +36,6 @@ const tokenUrl = 'https://github.com/settings/personal-access-tokens/new';
             ))}
           </select>
           <button class="btn btn-secondary btn-sm" id="refreshListBtn">刷新列表</button>
-          <span class="editor-user" id="editorUser"></span>
-          <button class="btn btn-secondary btn-sm" id="logoutBtn">退出登录</button>
         </div>
 
         <div class="editor-grid">
@@ -84,6 +64,19 @@ const tokenUrl = 'https://github.com/settings/personal-access-tokens/new';
         <div class="form-field">
           <label for="excerptInput">摘要</label>
           <textarea id="excerptInput" class="textarea-input" rows="2" placeholder="列表页与首页展示的摘要"></textarea>
+        </div>
+
+        <div class="editor-grid">
+          <div class="form-field" id="currentPasswordField" hidden>
+            <label for="currentPasswordInput">当前修改密码</label>
+            <input type="password" id="currentPasswordInput" class="text-input" autocomplete="off">
+            <span class="form-hint">修改或删除设置了密码的文章需要输入</span>
+          </div>
+          <div class="form-field">
+            <label for="passwordInput" id="passwordLabel">修改密码（可选）</label>
+            <input type="password" id="passwordInput" class="text-input" autocomplete="off">
+            <span class="form-hint" id="passwordHint">留空表示不设置密码，所有访客都可修改</span>
+          </div>
         </div>
 
         <div class="form-field">
@@ -124,9 +117,9 @@ format: markdown
 
 这里写 Markdown 正文。`}</code></pre>
       <ul>
-        <li>网页编辑器会自动生成上面的 front matter。</li>
+        <li>网页编辑器会自动生成上面的 front matter，发布时会将 <code>passwordHash</code>（设置密码时）一并写入。</li>
         <li>也可以在仓库 <code>src/content/posts/</code> 里直接新建或修改 <code>.md</code> 文件，提交到 <code>main</code> 后自动构建发布。</li>
-        <li><code>format: markdown</code>：正文按 Markdown 渲染；<code>format: html</code>：正文为完整 HTML 文档，在文章页隔离的 iframe 中渲染（旧文章使用此格式）。</li>
+        <li><code>format: markdown</code>：正文按 Markdown 渲染；<code>format: html</code>：旧文章使用的完整 HTML 格式，为安全起见网页编辑器只允许保存 Markdown，旧 HTML 文章请在仓库中直接修改。</li>
       </ul>
       <div class="guide-actions">
         <a class="btn btn-primary" href={newFileUrl} target="_blank" rel="noopener">在 GitHub 新建文章</a>
@@ -145,27 +138,16 @@ npm run build</code></pre>
 
   <script>
     import { marked } from 'marked';
-    import { load as yamlLoad, dump as yamlDump } from 'js-yaml';
-
-    const API = 'https://api.github.com';
-    const TOKEN_KEY = 'blog-editor-token';
-    const POSTS_DIR = 'src/content/posts';
+    import { load as yamlLoad } from 'js-yaml';
 
     function $<T extends HTMLElement>(id: string): T {
       return document.getElementById(id) as unknown as T;
     }
 
     const root = $<HTMLElement>('editorRoot');
-    const repo = root.dataset.repo || '';
+    const apiBase = (root.dataset.apiUrl || '').replace(/\/+$/, '');
     const actionsUrl = root.dataset.actionsUrl || '';
 
-    const authSection = $<HTMLElement>('editorAuth');
-    const appSection = $<HTMLElement>('editorApp');
-    const tokenInput = $<HTMLInputElement>('tokenInput');
-    const loginBtn = $<HTMLButtonElement>('loginBtn');
-    const authStatus = $<HTMLElement>('authStatus');
-    const logoutBtn = $<HTMLButtonElement>('logoutBtn');
-    const editorUser = $<HTMLElement>('editorUser');
     const postSelect = $<HTMLSelectElement>('postSelect');
     const refreshListBtn = $<HTMLButtonElement>('refreshListBtn');
     const titleInput = $<HTMLInputElement>('titleInput');
@@ -177,6 +159,11 @@ npm run build</code></pre>
     const bodyInput = $<HTMLTextAreaElement>('bodyInput');
     const previewFrame = $<HTMLIFrameElement>('previewFrame');
     const formatNote = $<HTMLElement>('formatNote');
+    const currentPasswordField = $<HTMLElement>('currentPasswordField');
+    const currentPasswordInput = $<HTMLInputElement>('currentPasswordInput');
+    const passwordInput = $<HTMLInputElement>('passwordInput');
+    const passwordLabel = $<HTMLElement>('passwordLabel');
+    const passwordHint = $<HTMLElement>('passwordHint');
     const saveBtn = $<HTMLButtonElement>('saveBtn');
     const newBtn = $<HTMLButtonElement>('newBtn');
     const deleteBtn = $<HTMLButtonElement>('deleteBtn');
@@ -192,11 +179,11 @@ npm run build</code></pre>
       titles.set(option.value, idx > 0 ? text.slice(0, idx) : text);
     });
 
-    let token = '';
     let currentId: string | null = null;
     let currentSha: string | null = null;
     let currentFormat: 'markdown' | 'html' = 'markdown';
     let currentAuthor: string | null = null;
+    let currentHasPassword = false;
     let previewTimer: number | undefined;
 
     function localToday(): string {
@@ -212,23 +199,6 @@ npm run build</code></pre>
 
     function parseTags(value: string): string[] {
       return value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean);
-    }
-
-    function encodeBase64(text: string): string {
-      const bytes = new TextEncoder().encode(text);
-      let binary = '';
-      const chunk = 0x8000;
-      for (let i = 0; i < bytes.length; i += chunk) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-      }
-      return btoa(binary);
-    }
-
-    function decodeBase64(value: string): string {
-      const binary = atob((value || '').replace(/\s/g, ''));
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-      return new TextDecoder().decode(bytes);
     }
 
     function setStatus(el: HTMLElement, message: string, type: '' | 'success' | 'error', link?: string) {
@@ -254,34 +224,22 @@ npm run build</code></pre>
       }
     }
 
-    async function githubFetch(path: string, options: RequestInit = {}, useToken = true): Promise<Response> {
-      const headers: Record<string, string> = {
-        Accept: 'application/vnd.github+json',
-        ...((options.headers as Record<string, string>) || {})
-      };
-      if (useToken && token) headers.Authorization = `Bearer ${token}`;
-      return fetch(`${API}${path}`, { ...options, headers });
+    async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
+      if (!apiBase) throw new Error('编辑服务未配置（缺少 PUBLIC_EDITOR_API_URL）');
+      const headers: Record<string, string> = { ...((options.headers as Record<string, string>) || {}) };
+      if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
+      return fetch(`${apiBase}${path}`, { ...options, headers });
     }
 
-    async function verifyToken(candidate: string): Promise<string> {
-      const headers = {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${candidate}`
-      };
-      const userRes = await fetch(`${API}/user`, { headers });
-      if (!userRes.ok) {
-        throw new Error(userRes.status === 401 ? 'Token 无效或已过期' : `验证失败：${await readError(userRes)}`);
+    function updatePasswordFields() {
+      currentPasswordField.hidden = !(currentSha && currentHasPassword);
+      if (currentSha && currentHasPassword) {
+        passwordLabel.textContent = '新修改密码（可选）';
+        passwordHint.textContent = '留空表示保持当前密码不变';
+      } else {
+        passwordLabel.textContent = '修改密码（可选）';
+        passwordHint.textContent = '留空表示不设置密码，所有访客都可修改';
       }
-      const user = await userRes.json();
-      const repoRes = await fetch(`${API}/repos/${repo}`, { headers });
-      if (!repoRes.ok) {
-        throw new Error(`Token 无法访问仓库 ${repo}：${await readError(repoRes)}`);
-      }
-      const repoData = await repoRes.json();
-      if (repoData.permissions && repoData.permissions.push === false) {
-        throw new Error('Token 没有该仓库的写入权限（Contents 需要 Read and write）');
-      }
-      return String(user.login || 'GitHub 用户');
     }
 
     function updateIdHint() {
@@ -364,32 +322,12 @@ npm run build</code></pre>
       };
     }
 
-    function serializePost(fields: {
-      title: string;
-      date: string;
-      tags: string[];
-      excerpt: string;
-      body: string;
-    }): string {
-      const frontmatter: Record<string, unknown> = {
-        title: fields.title,
-        date: fields.date,
-        tags: fields.tags,
-        excerpt: fields.excerpt
-      };
-      if (currentAuthor) frontmatter.author = currentAuthor;
-      frontmatter.format = currentFormat;
-      const yamlText = yamlDump(frontmatter, { lineWidth: -1, noRefs: true });
-      const body = fields.body;
-      const suffix = body === '' || body.endsWith('\n') ? '' : '\n';
-      return `---\n${yamlText}---\n${body}${suffix}`;
-    }
-
     function resetToNew() {
       currentId = null;
       currentSha = null;
       currentFormat = 'markdown';
       currentAuthor = null;
+      currentHasPassword = false;
       postSelect.value = '';
       titleInput.value = '';
       idInput.value = suggestId();
@@ -398,8 +336,12 @@ npm run build</code></pre>
       tagsInput.value = '';
       excerptInput.value = '';
       bodyInput.value = '';
+      currentPasswordInput.value = '';
+      passwordInput.value = '';
       formatNote.hidden = true;
+      saveBtn.disabled = false;
       deleteBtn.hidden = true;
+      updatePasswordFields();
       updateIdHint();
       renderPreview();
       setStatus(saveStatus, '', '');
@@ -408,12 +350,11 @@ npm run build</code></pre>
     async function refreshFileList(selectedId?: string) {
       const currentSelection = selectedId ?? postSelect.value;
       try {
-        const res = await githubFetch(`/repos/${repo}/contents/${POSTS_DIR}?ref=main`);
+        const res = await apiFetch('/api/posts');
         if (!res.ok) throw new Error(await readError(res));
-        const files = await res.json();
-        const liveIds = (Array.isArray(files) ? files : [])
-          .filter((file: any) => file.type === 'file' && file.name.endsWith('.md'))
-          .map((file: any) => file.name.slice(0, -3));
+        const data = await res.json();
+        const liveIds = (Array.isArray(data.posts) ? data.posts : [])
+          .map((post: any) => String(post.id));
         const ordered: string[] = [];
         for (const id of initialIds) {
           if (liveIds.includes(id)) ordered.push(id);
@@ -440,12 +381,13 @@ npm run build</code></pre>
 
     async function loadPost(id: string) {
       setStatus(saveStatus, '加载文章中...', '');
-      const res = await githubFetch(`/repos/${repo}/contents/${POSTS_DIR}/${encodeURIComponent(id)}.md?ref=main`);
+      const res = await apiFetch(`/api/posts/${encodeURIComponent(id)}`);
       if (!res.ok) throw new Error(await readError(res));
       const data = await res.json();
-      const parsed = parsePost(decodeBase64(data.content));
+      const parsed = parsePost(String(data.content || ''));
       currentId = id;
       currentSha = data.sha;
+      currentHasPassword = !!data.hasPassword;
       currentFormat = parsed.format;
       currentAuthor = parsed.author;
       titleInput.value = parsed.title;
@@ -455,38 +397,16 @@ npm run build</code></pre>
       tagsInput.value = parsed.tags.join(', ');
       excerptInput.value = parsed.excerpt;
       bodyInput.value = parsed.body;
+      currentPasswordInput.value = '';
+      passwordInput.value = '';
       formatNote.hidden = parsed.format !== 'html';
+      saveBtn.disabled = parsed.format === 'html';
       deleteBtn.hidden = false;
+      updatePasswordFields();
       updateIdHint();
       renderPreview();
-      setStatus(saveStatus, '', '');
-    }
-
-    async function activate(tokenValue: string): Promise<boolean> {
-      token = tokenValue;
-      setStatus(authStatus, '验证中...', '');
-      loginBtn.disabled = true;
-      try {
-        const login = await verifyToken(token);
-        localStorage.setItem(TOKEN_KEY, token);
-        authSection.hidden = true;
-        appSection.hidden = false;
-        editorUser.textContent = `已登录：${login}`;
-        tokenInput.value = '';
-        await refreshFileList(postSelect.value);
-        renderPreview();
-        setStatus(authStatus, '', '');
-        return true;
-      } catch (error) {
-        token = '';
-        localStorage.removeItem(TOKEN_KEY);
-        authSection.hidden = false;
-        appSection.hidden = true;
-        setStatus(authStatus, (error as Error).message, 'error');
-        return false;
-      } finally {
-        loginBtn.disabled = false;
-      }
+      if (parsed.format === 'html') setStatus(saveStatus, '旧版 HTML 文章仅支持在仓库中修改', 'error');
+      else setStatus(saveStatus, '', '');
     }
 
     async function savePost() {
@@ -506,80 +426,81 @@ npm run build</code></pre>
         return;
       }
       const isCreate = !currentSha;
-      const filePath = `${POSTS_DIR}/${id}.md`;
-      const content = serializePost({
+      const payload: Record<string, unknown> = {
         title,
         date,
         tags: parseTags(tagsInput.value),
         excerpt: excerptInput.value.trim(),
-        body: bodyInput.value
-      });
+        body: bodyInput.value,
+        author: currentAuthor || undefined,
+        format: currentFormat
+      };
+      if (currentSha) payload.sha = currentSha;
+      if (currentSha && currentHasPassword) {
+        const currentPassword = currentPasswordInput.value;
+        if (!currentPassword) {
+          setStatus(saveStatus, '请输入当前修改密码', 'error');
+          return;
+        }
+        payload.password = currentPassword;
+        if (passwordInput.value) payload.newPassword = passwordInput.value;
+      } else if (passwordInput.value) {
+        payload.password = passwordInput.value;
+      }
       saveBtn.disabled = true;
       setStatus(saveStatus, '提交中...', '');
       try {
-        if (isCreate) {
-          const check = await githubFetch(`/repos/${repo}/contents/${filePath}?ref=main`);
-          if (check.ok) {
-            throw new Error(`文章 ${id} 已存在，请更换 ID 或在列表中选择它编辑`);
-          }
-          if (check.status !== 404) {
-            throw new Error(`检查文件失败：${await readError(check)}`);
-          }
-        }
-        const payload: Record<string, unknown> = {
-          message: `${isCreate ? 'create' : 'update'} post: ${id}`,
-          content: encodeBase64(content),
-          branch: 'main'
-        };
-        if (currentSha) payload.sha = currentSha;
-        const res = await githubFetch(`/repos/${repo}/contents/${filePath}`, {
+        const res = await apiFetch(`/api/posts/${encodeURIComponent(id)}`, {
           method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        if (!res.ok) {
-          const message = await readError(res);
-          if (res.status === 401) throw new Error('Token 已失效，请重新登录');
-          if (res.status === 403) throw new Error('Token 没有写入权限（Contents 需要 Read and write）');
-          if (res.status === 409 || res.status === 422) {
-            throw new Error(`保存冲突：文件可能已被修改，请重新加载后再保存（${message}）`);
-          }
-          throw new Error(message);
-        }
+        if (!res.ok) throw new Error(await readError(res));
         const data = await res.json();
         currentId = id;
-        currentSha = data.content?.sha || currentSha;
+        currentSha = data.sha || currentSha;
+        currentHasPassword = !!data.hasPassword;
         titles.set(id, title);
         idInput.readOnly = true;
         deleteBtn.hidden = false;
+        currentPasswordInput.value = '';
+        passwordInput.value = '';
+        updatePasswordFields();
         updateIdHint();
         await refreshFileList(id);
         postSelect.value = id;
         setStatus(
           saveStatus,
-          isCreate ? '已创建并提交到 GitHub，Actions 构建完成后生效（约 1 分钟）。' : '已更新并提交到 GitHub，Actions 构建完成后生效（约 1 分钟）。',
+          isCreate ? '已创建并提交，Actions 构建完成后生效（约 1 分钟）。' : '已更新并提交，Actions 构建完成后生效（约 1 分钟）。',
           'success',
           actionsUrl
         );
       } catch (error) {
         setStatus(saveStatus, (error as Error).message, 'error');
       } finally {
-        saveBtn.disabled = false;
+        saveBtn.disabled = currentFormat === 'html';
       }
     }
 
     async function deletePost() {
       if (!currentId || !currentSha) return;
       const displayTitle = titleInput.value.trim() || currentId;
-      if (!window.confirm(`确定删除文章「${displayTitle}」？此操作会提交删除到 GitHub。`)) return;
+      if (!window.confirm(`确定删除文章「${displayTitle}」？此操作会提交删除到仓库。`)) return;
       const id = currentId;
       const sha = currentSha;
+      const payload: Record<string, unknown> = { sha };
+      if (currentHasPassword) {
+        const currentPassword = currentPasswordInput.value;
+        if (!currentPassword) {
+          setStatus(saveStatus, '删除设置了密码的文章需要输入当前修改密码', 'error');
+          return;
+        }
+        payload.password = currentPassword;
+      }
       deleteBtn.disabled = true;
       try {
-        const res = await githubFetch(`/repos/${repo}/contents/${POSTS_DIR}/${encodeURIComponent(id)}.md`, {
+        const res = await apiFetch(`/api/posts/${encodeURIComponent(id)}`, {
           method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ message: `delete post: ${id}`, sha, branch: 'main' })
+          body: JSON.stringify(payload)
         });
         if (!res.ok) throw new Error(await readError(res));
         resetToNew();
@@ -591,32 +512,6 @@ npm run build</code></pre>
         deleteBtn.disabled = false;
       }
     }
-
-    loginBtn.addEventListener('click', async () => {
-      const value = tokenInput.value.trim();
-      if (!value) {
-        setStatus(authStatus, '请先粘贴 GitHub Token', 'error');
-        return;
-      }
-      await activate(value);
-    });
-
-    tokenInput.addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') {
-        event.preventDefault();
-        loginBtn.click();
-      }
-    });
-
-    logoutBtn.addEventListener('click', () => {
-      token = '';
-      localStorage.removeItem(TOKEN_KEY);
-      appSection.hidden = true;
-      authSection.hidden = false;
-      tokenInput.value = '';
-      editorUser.textContent = '';
-      setStatus(authStatus, '已退出登录', '');
-    });
 
     refreshListBtn.addEventListener('click', async () => {
       await refreshFileList(postSelect.value);
@@ -649,9 +544,8 @@ npm run build</code></pre>
     });
 
     resetToNew();
-    const savedToken = localStorage.getItem(TOKEN_KEY);
-    if (savedToken) {
-      activate(savedToken);
+    if (!apiBase) {
+      setStatus(saveStatus, '编辑服务未配置（缺少 PUBLIC_EDITOR_API_URL）', 'error');
     }
   </script>
 </BaseLayout>
