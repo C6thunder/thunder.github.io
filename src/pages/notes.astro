@@ -66,9 +66,19 @@ const tags = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1]);
     </div>
 
     <div class="empty-state" id="emptyState" hidden>
-      <h3>未找到相关博客</h3>
-      <p>换一个关键词，或清除筛选条件</p>
-      <button class="btn btn-primary" id="clearFiltersBtn">清除筛选</button>
+      {posts.length === 0 ? (
+        <>
+          <h3>还没有笔记</h3>
+          <p>点击「写博客」发布第一篇手账。</p>
+          <a class="btn btn-primary" href={url('write/')}>写博客</a>
+        </>
+      ) : (
+        <>
+          <h3>未找到相关博客</h3>
+          <p>换一个关键词，或清除筛选条件</p>
+          <button class="btn btn-primary" id="clearFiltersBtn">清除筛选</button>
+        </>
+      )}
     </div>
   </div>
 
@@ -88,7 +98,7 @@ const tags = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1]);
     const resultCount = document.getElementById('resultCount')!;
     const sortBtn = document.getElementById('sortBtn')!;
     const sortLabel = document.getElementById('sortLabel')!;
-    const clearBtn = document.getElementById('clearFiltersBtn')!;
+    const clearBtn = document.getElementById('clearFiltersBtn');
 
     let sortMode = 'date-desc';
     let activeTag: string | null = null;
@@ -155,7 +165,7 @@ const tags = Array.from(tagCounts.entries()).sort((a, b) => b[1] - a[1]);
       applyFilters();
     });
 
-    clearBtn.addEventListener('click', () => {
+    clearBtn?.addEventListener('click', () => {
       activeTag = null;
       query = '';
       searchInput.value = '';
