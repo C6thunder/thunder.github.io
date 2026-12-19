@@ -7,8 +7,10 @@ const DEFAULTS = {
 
 const ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,80}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-const PBKDF2_ITERATIONS = 100000;
-const MAX_BODY_BYTES = 320 * 1024;
+// Workers Free 套餐每请求 10ms CPU，30000 次约 4ms，给请求处理留出余量。
+const PBKDF2_ITERATIONS = 30000;
+// 正文上限 300KB，JSON 转义后可能接近两倍，请求体上限留足余量。
+const MAX_BODY_BYTES = 700 * 1024;
 const MAX_POST_BYTES = 300 * 1024;
 
 class ApiError extends Error {
@@ -39,6 +41,10 @@ export async function handleRequest(request, env, fetchImpl = fetch) {
 
     const match = path.match(/^\/api\/posts(?:\/([^/]+))?$/);
     if (!match) throw new ApiError(404, '接口不存在');
+
+    if (request.method === 'GET') {
+      await enforceRateLimit(env, 'READ_RATE_LIMITER', `read:${clientIp(request)}`, '请求过于频繁，请稍后再试');
+    }
 
     if (match[1] === undefined) {
       if (request.method !== 'GET') throw new ApiError(405, '不支持的请求方法');
@@ -73,8 +79,27 @@ function corsHeaders(request, env) {
     'Access-Control-Allow-Methods': 'GET, PUT, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Max-Age': '86400',
+    'Cache-Control': 'no-store',
     Vary: 'Origin'
   };
+}
+
+function clientIp(request) {
+  return request.headers.get('CF-Connecting-IP') || 'unknown';
+}
+
+async function enforceRateLimit(env, bindingName, key, message) {
+  const limiter = env && env[bindingName];
+  if (!limiter || typeof limiter.limit !== 'function') return;
+  const result = await limiter.limit({ key });
+  if (!result || result.success === false) {
+    throw new ApiError(429, message);
+  }
+}
+
+async function enforceWriteRateLimit(request, env) {
+  await enforceRateLimit(env, 'WRITE_RATE_LIMITER', 'write:global', '发布过于频繁，请稍后再试');
+  await enforceRateLimit(env, 'WRITE_RATE_LIMITER', `write:${clientIp(request)}`, '发布过于频繁，请稍后再试');
 }
 
 function json(data, status, cors) {
@@ -390,12 +415,16 @@ async function getPost(env, fetchImpl, id, cors) {
 }
 
 async function putPost(request, env, fetchImpl, id, cors) {
+  await enforceWriteRateLimit(request, env);
   const payload = await readJson(request);
   const fields = validatePostPayload(payload);
   const password = readPassword(payload.password, '修改密码');
   const newPassword = readPassword(payload.newPassword, '新修改密码');
   if (payload.sha !== undefined && typeof payload.sha !== 'string') {
     throw new ApiError(400, '文件版本信息格式不正确');
+  }
+  if (payload.clearPassword !== undefined && typeof payload.clearPassword !== 'boolean') {
+    throw new ApiError(400, '取消密码保护参数格式不正确');
   }
 
   const existing = await readRepoFile(env, fetchImpl, id);
@@ -416,10 +445,17 @@ async function putPost(request, env, fetchImpl, id, cors) {
     const existingHash = existingFm ? frontMatterPasswordHash(existingFm.frontMatter) : null;
     if (existingHash) {
       if (!password) throw new ApiError(401, '该文章需要修改密码');
+      await enforceRateLimit(
+        env,
+        'PASSWORD_RATE_LIMITER',
+        `password:${clientIp(request)}:${id}`,
+        '密码尝试过于频繁，请稍后再试'
+      );
       if (!(await verifyPassword(password, existingHash))) {
         throw new ApiError(403, '修改密码不正确');
       }
-      hash = newPassword ? await hashPassword(newPassword) : existingHash;
+      if (payload.clearPassword === true) hash = null;
+      else hash = newPassword ? await hashPassword(newPassword) : existingHash;
     } else {
       hash = password ? await hashPassword(password) : null;
     }
@@ -448,6 +484,7 @@ async function putPost(request, env, fetchImpl, id, cors) {
 }
 
 async function deletePost(request, env, fetchImpl, id, cors) {
+  await enforceWriteRateLimit(request, env);
   const payload = await readJson(request, { optional: true });
   if (typeof payload.sha !== 'string' || !payload.sha) {
     throw new ApiError(400, '缺少文件版本信息，请重新加载文章后再删除');
@@ -459,10 +496,19 @@ async function deletePost(request, env, fetchImpl, id, cors) {
   }
 
   const existingFm = parseFrontMatter(existing.content);
+  if (existingFm && frontMatterFormat(existingFm.frontMatter) === 'html') {
+    throw new ApiError(400, '旧版 HTML 文章不支持在网页编辑器中删除，请直接在仓库中修改');
+  }
   const existingHash = existingFm ? frontMatterPasswordHash(existingFm.frontMatter) : null;
   if (existingHash) {
     const password = readPassword(payload.password, '修改密码');
     if (!password) throw new ApiError(401, '该文章需要修改密码');
+    await enforceRateLimit(
+      env,
+      'PASSWORD_RATE_LIMITER',
+      `password:${clientIp(request)}:${id}`,
+      '密码尝试过于频繁，请稍后再试'
+    );
     if (!(await verifyPassword(password, existingHash))) {
       throw new ApiError(403, '修改密码不正确');
     }

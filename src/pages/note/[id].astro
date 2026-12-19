@@ -23,6 +23,10 @@ const author = post.data.author || SITE.author;
 const body = post.body ?? '';
 const legacyComments = legacyCommentsData as Record<string, Array<{ author: string; content: string; date: string }>>;
 const comments = legacyComments[post.id] || [];
+const accents = ['var(--red)', 'var(--blue)', 'var(--yellow)', 'var(--green)'];
+let idHash = 0;
+for (const ch of post.id) idHash = (idHash * 31 + ch.charCodeAt(0)) >>> 0;
+const noteAccent = accents[idHash % accents.length];
 ---
 
 <BaseLayout title={post.data.title} description={post.data.excerpt} active="notes">
@@ -40,7 +44,8 @@ const comments = legacyComments[post.id] || [];
     </div>
   </div>
 
-  <div class="note-page">
+  <div class="note-page" style={`--note-accent: ${noteAccent}`}>
+    <p class="eyebrow">NOTE · {isHtml ? 'LEGACY HTML' : 'MARKDOWN'}</p>
     <h1 class="note-title">{post.data.title}</h1>
     <div class="note-meta">
       <span>{formatDate(post.data.date)}</span>

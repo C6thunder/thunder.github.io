@@ -10,18 +10,26 @@ const latest = posts.slice(0, 5);
 <BaseLayout active="home">
   <div class="content-container">
     <div class="page-header home-intro">
-      <h1 class="page-title">{SITE.title}</h1>
-      <p class="page-subtitle">{SITE.subtitle} · <span id="todayDate"></span></p>
+      <div class="home-hero-copy">
+        <p class="eyebrow">RISO NOTEBOOK · 共 {posts.length} 篇</p>
+        <h1 class="page-title">{SITE.title}</h1>
+        <p class="page-subtitle">{SITE.subtitle} · <span id="todayDate"></span></p>
+      </div>
+      <div class="home-stamp" aria-hidden="true">
+        <span>THUNDER</span>
+        <strong>手账</strong>
+        <em>VOL. 01</em>
+      </div>
     </div>
 
     <div class="home-actions">
       <a class="card home-action" href={url('write/')}>
         <h3>写博客</h3>
-        <p>在仓库里新建 Markdown 文章</p>
+        <p>无需登录 GitHub，发布一篇新文章</p>
       </a>
       <a class="card home-action" href={url('notes/')}>
         <h3>所有博客</h3>
-        <p>浏览全部文章</p>
+        <p>翻阅全部手账存档</p>
       </a>
       <a class="card home-action" href={url('about/')}>
         <h3>关于</h3>

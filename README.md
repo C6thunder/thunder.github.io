@@ -43,10 +43,10 @@
 
 1. 选择「新建文章」或已有文章，填写标题、文件名（文章 ID）、日期、标签、摘要与正文，右侧实时预览（Markdown 由 marked 渲染在 sandbox iframe 中）。
 2. 可选填写「修改密码」：
-   - 设置了密码的文章：只有输入该密码才能修改或删除；密码以 PBKDF2-SHA256 加盐哈希保存到文章 front matter 的 `passwordHash` 字段，不保存明文。
-   - 不设密码的文章：任何访客都可以修改或删除（旧文章默认如此）。编辑已有文章时可输入新密码补设保护。
+   - 设置了密码的文章：只有输入该密码才能修改或删除；密码以 PBKDF2-SHA256（30000 次迭代）加盐哈希保存到文章 front matter 的 `passwordHash` 字段，不保存明文。编辑时可输入新密码更换，或勾选「取消密码保护」恢复为所有人可修改。
+   - 新建时不设密码的文章：任何访客都可以修改或删除。编辑无密码文章时可输入密码补设保护。
 3. 点击「保存并发布」，页面调用网页发布服务（Cloudflare Worker），由 Worker 用仓库密钥提交 `src/content/posts/<ID>.md` 到 `main` 分支；GitHub Actions 构建完成（约 1 分钟）后站点更新。编辑已有文章会带上文件 sha，冲突时提示重新加载或重新输入密码；删除文章需二次确认及密码（若设置了密码）。
-4. 旧版 `format: html` 文章仍可预览和删除，但不能在网页编辑器中保存，需在仓库中直接修改。
+4. 旧版 `format: html` 文章仅支持查看，不能在网页编辑器中保存或删除，需在仓库中直接修改。
 
 ### 仓库内直接写
 
@@ -76,7 +76,7 @@ front matter 字段：
 | `author` | 作者标识（可选） |
 | `format` | `markdown`（默认）或 `html` |
 
-`format: html` 用于正文本身就是完整 HTML 文档的文章：页面通过 iframe 的 `srcdoc` 隔离渲染，保留文章自带的样式和脚本。从旧系统迁移过来的 6 篇文章使用该格式。
+`format: html` 用于正文本身就是完整 HTML 文档的文章：页面通过 iframe 的 `srcdoc` 渲染（未启用 sandbox，文章内脚本与站点同源），保留文章自带的样式和脚本。从旧系统迁移过来的 6 篇文章使用该格式，网页编辑器对它们只读。
 
 提交到 `main` 分支后，GitHub Actions 会自动构建并部署。
 
@@ -94,8 +94,10 @@ npm run preview  # 预览构建产物
 网页编辑器需要云函数地址，否则「保存」会提示未配置。在 `.env`（已被 git 忽略）或构建环境中设置 `PUBLIC_EDITOR_API_URL`，例如：
 
 ```bash
-PUBLIC_EDITOR_API_URL=https://thunder-blog-editor.<你的 workers.dev 子域>.workers.dev
+PUBLIC_EDITOR_API_URL=https://thunder-blog-editor.c6thunder-blog.workers.dev
 ```
+
+Worker 的 `ALLOWED_ORIGIN` 已包含 `http://localhost:4321` 与 `http://127.0.0.1:4321`，本地 `npm run preview`（4321 端口）可直接联调；若改用其他端口需同步修改 `worker/wrangler.toml` 并重新部署。
 
 站点部署在项目路径 `/thunder.github.io/`，`astro.config.mjs` 中 `site` 与 `base` 已按此配置。若更换域名或仓库名，需要同步修改：
 
@@ -128,13 +130,15 @@ npx wrangler deploy
 `wrangler secret put` 会提示输入密钥，粘贴上一步的 `github_pat_...` 即可（不要把注释跟在命令后面，否则会被当成参数）。
 
 3. Worker 默认地址为 `https://thunder-blog-editor.c6thunder-blog.workers.dev`（已在 `src/config.ts` 中作为默认值）。若使用其他子域或自定义域名，可在 GitHub 仓库 `Settings → Secrets and variables → Actions → Variables` 新建变量 `PUBLIC_EDITOR_API_URL` 覆盖（本地开发写入 `.env`）。
-4. 仓库名、分支、内容目录、允许的站点来源在 `worker/wrangler.toml` 的 `[vars]` 中配置，默认已对应本仓库与 `https://c6thunder.github.io`。若 Workers 使用自定义域名，请同步修改 `ALLOWED_ORIGIN`。
+4. 仓库名、分支、内容目录、允许的站点来源在 `worker/wrangler.toml` 的 `[vars]` 中配置，默认已对应本仓库与 `https://c6thunder.github.io`（另含本地开发来源 `http://localhost:4321`、`http://127.0.0.1:4321`）。若 Workers 使用自定义域名，请同步修改 `ALLOWED_ORIGIN`。
+5. 限流配置在 `worker/wrangler.toml` 的 `[[ratelimits]]` 中：读接口每 IP 60 秒 120 次；写操作全局与每 IP 60 秒各 15 次；受保护文章的密码尝试每 IP+文章 60 秒 10 次。超限返回 429。
 
 安全说明：
 
-- 任何访客都可发布文章（按当前站点设定）；Worker 没有账号体系，公开写入可能被刷文章或提交垃圾内容，建议在 Cloudflare 控制台为该 Worker 配置 Rate limiting / Turnstile 等防护。
-- 不设置密码的文章任何人可改可删；密码哈希保存在公开仓库中，弱密码可被离线爆破，请使用足够随机的密码。
-- 网页提交的文章只允许 Markdown；Markdown 渲染时会移除原始 HTML 并拦截 `javascript:` 等危险链接，避免访客文章造成 XSS。
+- 任何访客都可发布文章（按当前站点设定）；Worker 已内置 Cloudflare Rate Limiting binding，仍建议在 Cloudflare 控制台补充 WAF Rate limiting / Turnstile 等防护。
+- 不设置密码的文章任何人可改可删；密码哈希保存在公开仓库中，弱密码可被离线爆破，请使用足够随机的密码。PBKDF2 迭代次数受 Workers Free 套餐 10ms CPU 限制设为 30000。
+- 旧版 `format: html` 文章不可在网页编辑器中保存或删除；网页提交的文章只允许 Markdown。
+- Markdown 渲染时会移除原始 HTML 并拦截 `javascript:` 等危险链接，避免访客文章造成 XSS。
 
 ## 评论（giscus）
 

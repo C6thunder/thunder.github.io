@@ -16,17 +16,18 @@ const newFileUrl = `${repoUrl}/new/main/src/content/posts`;
     data-api-url={EDITOR_API}
   >
     <div class="page-header">
+      <p class="eyebrow">WRITE · 写作台</p>
       <h1 class="page-title">写博客</h1>
       <p class="page-subtitle">无需登录 GitHub，直接编写并发布文章</p>
     </div>
 
-    <div class="card guide-card">
+    <div class="card guide-card write-tip">
       <h2>发布说明</h2>
       <p class="muted">文章会由站点服务端提交到仓库并自动构建发布，访客无需登录 GitHub。发布时可以设置修改密码：之后只有输入该密码才能修改或删除这篇文章；不设置密码则任何访客都可以修改。密码只保存加盐哈希在文章 front matter 中。</p>
     </div>
 
     <div id="editorApp">
-      <div class="card guide-card">
+      <div class="card guide-card editor-card">
         <div class="editor-topbar">
           <label for="postSelect" class="editor-select-label">文章</label>
           <select id="postSelect" class="select-input">
@@ -79,9 +80,16 @@ const newFileUrl = `${repoUrl}/new/main/src/content/posts`;
           </div>
         </div>
 
+        <div class="form-field" id="clearPasswordField" hidden>
+          <label for="clearPasswordCheckbox">
+            <input type="checkbox" id="clearPasswordCheckbox">
+            取消密码保护（保存后所有访客可修改/删除）
+          </label>
+        </div>
+
         <div class="form-field">
           <label for="bodyInput">正文</label>
-          <div class="editor-format-note" id="formatNote" hidden>该文章为旧版完整 HTML 格式，修改后将按 HTML 保存并在文章页的隔离 iframe 中渲染。</div>
+          <div class="editor-format-note" id="formatNote" hidden>该文章为旧版完整 HTML 格式，网页编辑器不支持保存或删除，请在仓库中直接修改。</div>
           <div class="editor-split">
             <textarea
               id="bodyInput"
@@ -119,7 +127,7 @@ format: markdown
       <ul>
         <li>网页编辑器会自动生成上面的 front matter，发布时会将 <code>passwordHash</code>（设置密码时）一并写入。</li>
         <li>也可以在仓库 <code>src/content/posts/</code> 里直接新建或修改 <code>.md</code> 文件，提交到 <code>main</code> 后自动构建发布。</li>
-        <li><code>format: markdown</code>：正文按 Markdown 渲染；<code>format: html</code>：旧文章使用的完整 HTML 格式，为安全起见网页编辑器只允许保存 Markdown，旧 HTML 文章请在仓库中直接修改。</li>
+        <li><code>format: markdown</code>：正文按 Markdown 渲染；<code>format: html</code>：旧文章使用的完整 HTML 格式，网页编辑器对它们只读（不能保存或删除），请在仓库中直接修改。</li>
       </ul>
       <div class="guide-actions">
         <a class="btn btn-primary" href={newFileUrl} target="_blank" rel="noopener">在 GitHub 新建文章</a>
@@ -164,6 +172,8 @@ npm run build</code></pre>
     const passwordInput = $<HTMLInputElement>('passwordInput');
     const passwordLabel = $<HTMLElement>('passwordLabel');
     const passwordHint = $<HTMLElement>('passwordHint');
+    const clearPasswordField = $<HTMLElement>('clearPasswordField');
+    const clearPasswordCheckbox = $<HTMLInputElement>('clearPasswordCheckbox');
     const saveBtn = $<HTMLButtonElement>('saveBtn');
     const newBtn = $<HTMLButtonElement>('newBtn');
     const deleteBtn = $<HTMLButtonElement>('deleteBtn');
@@ -216,24 +226,37 @@ npm run build</code></pre>
     }
 
     async function readError(res: Response): Promise<string> {
+      let text = '';
       try {
-        const data = await res.json();
-        return data.message || data.error || res.statusText;
+        text = await res.text();
       } catch (error) {
-        return res.statusText;
+        // 忽略读取失败，下面用状态码兜底
       }
+      if (text) {
+        try {
+          const data = JSON.parse(text);
+          if (data && (data.message || data.error)) return String(data.message || data.error);
+        } catch (error) {
+          // 非 JSON 响应，继续尝试简洁文本
+        }
+        const trimmed = text.trim();
+        if (trimmed && trimmed.length <= 200 && !trimmed.startsWith('<')) return trimmed;
+      }
+      return `请求失败（${res.status}${res.statusText ? ` ${res.statusText}` : ''}）`;
     }
 
     async function apiFetch(path: string, options: RequestInit = {}): Promise<Response> {
       if (!apiBase) throw new Error('编辑服务未配置（缺少 PUBLIC_EDITOR_API_URL）');
       const headers: Record<string, string> = { ...((options.headers as Record<string, string>) || {}) };
       if (options.body && !headers['Content-Type']) headers['Content-Type'] = 'application/json';
-      return fetch(`${apiBase}${path}`, { ...options, headers });
+      return fetch(`${apiBase}${path}`, { cache: 'no-store', ...options, headers });
     }
 
     function updatePasswordFields() {
-      currentPasswordField.hidden = !(currentSha && currentHasPassword);
-      if (currentSha && currentHasPassword) {
+      const protectedPost = !!(currentSha && currentHasPassword);
+      currentPasswordField.hidden = !protectedPost;
+      clearPasswordField.hidden = !protectedPost;
+      if (protectedPost) {
         passwordLabel.textContent = '新修改密码（可选）';
         passwordHint.textContent = '留空表示保持当前密码不变';
       } else {
@@ -338,6 +361,8 @@ npm run build</code></pre>
       bodyInput.value = '';
       currentPasswordInput.value = '';
       passwordInput.value = '';
+      passwordInput.disabled = false;
+      clearPasswordCheckbox.checked = false;
       formatNote.hidden = true;
       saveBtn.disabled = false;
       deleteBtn.hidden = true;
@@ -399,13 +424,15 @@ npm run build</code></pre>
       bodyInput.value = parsed.body;
       currentPasswordInput.value = '';
       passwordInput.value = '';
+      passwordInput.disabled = false;
+      clearPasswordCheckbox.checked = false;
       formatNote.hidden = parsed.format !== 'html';
       saveBtn.disabled = parsed.format === 'html';
-      deleteBtn.hidden = false;
+      deleteBtn.hidden = parsed.format === 'html';
       updatePasswordFields();
       updateIdHint();
       renderPreview();
-      if (parsed.format === 'html') setStatus(saveStatus, '旧版 HTML 文章仅支持在仓库中修改', 'error');
+      if (parsed.format === 'html') setStatus(saveStatus, '旧版 HTML 文章仅支持在仓库中修改（不可保存或删除）', 'error');
       else setStatus(saveStatus, '', '');
     }
 
@@ -423,6 +450,10 @@ npm run build</code></pre>
       }
       if (!date) {
         setStatus(saveStatus, '请选择日期', 'error');
+        return;
+      }
+      if (new TextEncoder().encode(bodyInput.value).length > 300 * 1024) {
+        setStatus(saveStatus, '正文过大（最多 300 KB）', 'error');
         return;
       }
       const isCreate = !currentSha;
@@ -443,7 +474,12 @@ npm run build</code></pre>
           return;
         }
         payload.password = currentPassword;
-        if (passwordInput.value) payload.newPassword = passwordInput.value;
+        if (clearPasswordCheckbox.checked) {
+          if (!window.confirm('确定取消密码保护？保存后所有访客都可以修改或删除这篇文章。')) return;
+          payload.clearPassword = true;
+        } else if (passwordInput.value) {
+          payload.newPassword = passwordInput.value;
+        }
       } else if (passwordInput.value) {
         payload.password = passwordInput.value;
       }
@@ -461,9 +497,11 @@ npm run build</code></pre>
         currentHasPassword = !!data.hasPassword;
         titles.set(id, title);
         idInput.readOnly = true;
-        deleteBtn.hidden = false;
+        deleteBtn.hidden = currentFormat === 'html';
         currentPasswordInput.value = '';
         passwordInput.value = '';
+        passwordInput.disabled = false;
+        clearPasswordCheckbox.checked = false;
         updatePasswordFields();
         updateIdHint();
         await refreshFileList(id);
@@ -538,6 +576,11 @@ npm run build</code></pre>
 
     bodyInput.addEventListener('input', schedulePreview);
     document.addEventListener('themechange', renderPreview);
+
+    clearPasswordCheckbox.addEventListener('change', () => {
+      passwordInput.disabled = clearPasswordCheckbox.checked;
+      if (clearPasswordCheckbox.checked) passwordInput.value = '';
+    });
 
     idInput.addEventListener('input', () => {
       if (!idInput.readOnly) updateIdHint();

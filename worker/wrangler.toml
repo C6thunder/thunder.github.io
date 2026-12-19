@@ -5,5 +5,29 @@ compatibility_date = "2025-01-01"
 [vars]
 GITHUB_REPO = "C6thunder/thunder.github.io"
 GITHUB_BRANCH = "main"
-ALLOWED_ORIGIN = "https://c6thunder.github.io"
+ALLOWED_ORIGIN = "https://c6thunder.github.io,http://localhost:4321,http://127.0.0.1:4321"
 POSTS_DIR = "src/content/posts"
+
+[[ratelimits]]
+name = "READ_RATE_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 120
+  period = 60
+
+[[ratelimits]]
+name = "WRITE_RATE_LIMITER"
+namespace_id = "1002"
+
+  [ratelimits.simple]
+  limit = 15
+  period = 60
+
+[[ratelimits]]
+name = "PASSWORD_RATE_LIMITER"
+namespace_id = "1003"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
